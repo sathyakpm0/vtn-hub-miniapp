@@ -1193,6 +1193,7 @@
   <div class="nav-item" onclick="showPage('profile')"><span class="icon">👤</span>Profile</div>
 </div>
 <script>
+
   // ========== CANVAS ROUNDRECT POLYFILL FOR OLDER WEBVIEWS ==========
   if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) {
     CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -2681,11 +2682,20 @@
     const bid = Math.max(0, Math.floor(Number(document.getElementById('promo-bid')?.value) || 0));
     const base = currentPromoType === 'banner' ? (prices.banner || 500) : currentPromoType === 'monetize' ? 0 : Math.ceil(qty * ((prices[currentPromoType] || 200) / 100));
     const total = currentPromoType === 'monetize' ? 0 : (base + (currentPromoType === 'banner' ? 0 : bid));
-    const userPay = promoPayMode === 'fixed' ? promoFixedUserCoins : Math.max(1, Math.floor(Math.floor(base * 0.5) / Math.max(qty, 1)));
+    // Half of base + half of boost bid goes to users
+    const halfBase = Math.floor(base * 0.5);
+    const halfBid = Math.floor(bid * 0.5);
+    const userPay = promoPayMode === 'fixed'
+      ? Math.max(1, Number(promoFixedUserCoins) || 1)
+      : Math.max(1, Math.floor((halfBase + halfBid) / Math.max(qty, 1)));
     const costEl = document.getElementById('promo-cost');
     if (total === 0) costEl.innerText = 'Free Application';
     else if (currentPromoType === 'banner') costEl.innerText = `Cost: ${total} Coins (7 Days)`;
-    else costEl.innerText = `Cost: ${total} Coins • Users earn: +${userPay} Coins each`;
+    else {
+      let txt = `Cost: ${total} Coins • Users earn: +${userPay} Coins each`;
+      if (bid > 0) txt += ` (includes half of ${bid} boost)`;
+      costEl.innerText = txt;
+    }
   }
 
   function hasIllegalBettingContent(str) {
@@ -2729,7 +2739,12 @@
       const ok = await recordTx(-total, 'promo', 'Promote Order: ' + currentPromoType);
       if (!ok) return alert('Payment failed.');
 
-      const perUserReward = promoPayMode === 'fixed' ? Math.max(1, Number(promoFixedUserCoins) || 1) : Math.max(1, Math.floor(Math.floor(base * 0.5) / Math.max(qty, 1)));
+      // Half of base cost + half of boost bid shared with users who complete the task
+      const halfBase = Math.floor(base * 0.5);
+      const halfBid = Math.floor(bid * 0.5);
+      const perUserReward = promoPayMode === 'fixed'
+        ? Math.max(1, Number(promoFixedUserCoins) || 1)
+        : Math.max(1, Math.floor((halfBase + halfBid) / Math.max(qty, 1)));
       const useBotVerify = !!(currentPromoType === 'channel' && document.getElementById('promo-bot-verify')?.checked);
       const verifyTarget = useBotVerify ? (document.getElementById('promo-verify-chat')?.value.trim() || link) : '';
       const priorityBid = bid > 0 ? total : 0;
@@ -5764,9 +5779,82 @@
   async function adminInspectUser() {
     if (!isAdminUser()) return;
     const uid = document.getElementById('admin-target-uid').value.trim(); if (!uid) return alert('Enter Telegram User ID');
+    const cont = document.getElementById('admin-user-stat');
+    cont.innerHTML = '<div style="text-align:center;color:#888;padding:10px;">Loading user details...</div>';
+
     const { data } = await sb.from('users').select('*').eq('telegram_id', uid).maybeSingle();
-    if (!data) return alert('User not found');
-    document.getElementById('admin-user-stat').innerHTML = `<b>Name:</b> ${escHtml(data.first_name||'N/A')} | <b>Balance:</b> ${Number(data.balance)||0}<br><b>Invites:</b> ${Number(data.referral_count)||0} | <b>Ref Earnings:</b> ${Number(data.referral_earnings)||0}<br><b>Status:</b> ${data.is_blocked?'BLOCKED':'ACTIVE'} | <b>Gate:</b> ${data.official_verified?'YES':'NO'}`;
+    if (!data) { cont.innerHTML = '<span style="color:#c8102e;">User not found</span>'; return; }
+
+    // Fetch recent transactions (earnings focus)
+    const { data: txs } = await sb.from('transactions').select('*').eq('telegram_id', uid).order('id', { ascending: false }).limit(40);
+    // Fetch completed tasks
+    const { data: comps } = await sb.from('completed_tasks').select('*').eq('telegram_id', uid).order('id', { ascending: false }).limit(30);
+    // Fetch withdrawals
+    const { data: wds } = await sb.from('withdrawals').select('*').eq('telegram_id', uid).order('id', { ascending: false }).limit(10);
+
+    let html = `
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin-bottom:10px;">
+        <div style="font-weight:900;font-size:15px;color:#c8102e;margin-bottom:6px;">👤 ${escHtml(data.first_name||'User')} ${data.username?'@'+escHtml(data.username):''}</div>
+        <div style="font-size:13px;line-height:1.7;">
+          <b>ID:</b> <span class="copy-chip" onclick="copyText('${escHtml(uid)}','ID Copied!')">${escHtml(uid)}</span><br>
+          <b>Balance:</b> <span style="font-size:18px;font-weight:900;color:#c8102e;">${Number(data.balance)||0}</span> Coins<br>
+          <b>Invites:</b> ${Number(data.referral_count)||0} &nbsp;|&nbsp; <b>Ref Earnings:</b> ${Number(data.referral_earnings)||0}<br>
+          <b>Status:</b> ${data.is_blocked?'🚫 BLOCKED':'✅ ACTIVE'} &nbsp;|&nbsp; <b>Gate Verified:</b> ${data.official_verified?'YES':'NO'}
+        </div>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="start-btn" style="background:#3F51B5;font-size:11px;padding:6px 10px;" onclick="adminShowUserSection('tx')">📋 Transactions (${(txs||[]).length})</button>
+        <button class="start-btn" style="background:#059669;font-size:11px;padding:6px 10px;" onclick="adminShowUserSection('tasks')">✅ Completed Tasks (${(comps||[]).length})</button>
+        <button class="start-btn" style="background:#d97706;font-size:11px;padding:6px 10px;" onclick="adminShowUserSection('wd')">💳 Withdrawals (${(wds||[]).length})</button>
+      </div>
+      <div id="admin-user-detail-box" style="max-height:320px;overflow-y:auto;font-size:12px;"></div>
+    `;
+    cont.innerHTML = html;
+
+    // Cache for the detail buttons
+    window._adminInspectCache = { txs: txs||[], comps: comps||[], wds: wds||[], uid };
+    // Auto show transactions first
+    adminShowUserSection('tx');
+  }
+
+  function adminShowUserSection(type) {
+    const box = document.getElementById('admin-user-detail-box');
+    if (!box || !window._adminInspectCache) return;
+    const { txs, comps, wds, uid } = window._adminInspectCache;
+
+    if (type === 'tx') {
+      if (!txs.length) { box.innerHTML = '<div style="color:#888;padding:8px;">No transactions found</div>'; return; }
+      box.innerHTML = '<div style="font-weight:800;color:#c8102e;margin-bottom:6px;">📋 Recent Transactions (how they earned)</div>' +
+        txs.map(t => {
+          const pos = Number(t.amount) > 0;
+          return `<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #eee;">
+            <div style="flex:1;min-width:0;"><b>${escHtml(t.description || t.type)}</b><br><span style="font-size:10px;color:#888;">${t.created_at ? new Date(t.created_at).toLocaleString() : ''}</span></div>
+            <div style="font-weight:900;color:${pos?'#16a34a':'#c8102e'};">${pos?'+':''}${t.amount}</div>
+          </div>`;
+        }).join('');
+    } else if (type === 'tasks') {
+      if (!comps.length) { box.innerHTML = '<div style="color:#888;padding:8px;">No completed tasks found</div>'; return; }
+      box.innerHTML = '<div style="font-weight:800;color:#059669;margin-bottom:6px;">✅ Completed Tasks</div>' +
+        comps.map(c => `<div style="padding:6px 0;border-bottom:1px solid #eee;">
+          Task ID: <b>${escHtml(String(c.task_id))}</b> &nbsp; 
+          <button class="copy-chip" onclick="copyText('${escHtml(String(c.task_id))}','Task ID Copied!')">📋</button>
+          <br><span style="font-size:10px;color:#888;">${c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span>
+        </div>`).join('');
+    } else if (type === 'wd') {
+      if (!wds.length) { box.innerHTML = '<div style="color:#888;padding:8px;">No withdrawals found</div>'; return; }
+      box.innerHTML = '<div style="font-weight:800;color:#d97706;margin-bottom:6px;">💳 Withdrawal History</div>' +
+        wds.map(w => {
+          const st = w.status || 'pending';
+          const color = st==='approved'?'#16a34a':st==='rejected'?'#c8102e':'#d97706';
+          return `<div style="padding:7px 0;border-bottom:1px solid #eee;border-left:3px solid ${color};padding-left:8px;">
+            <b>${Number(w.amount)||0} Coins</b> • ${escHtml((w.payout_type||'').toUpperCase())} • <span style="color:${color};font-weight:800;">${st}</span><br>
+            Addr: <span style="word-break:break-all;font-size:11px;">${escHtml(w.address||'')}</span>
+            <button class="copy-chip" onclick="copyText('${escHtml(w.address||'')}','Address Copied!')">📋</button><br>
+            <span style="font-size:10px;color:#888;">${w.created_at ? new Date(w.created_at).toLocaleString() : ''}</span>
+          </div>`;
+        }).join('');
+    }
   }
 
   async function adminToggleUserBlock() {
@@ -5818,8 +5906,63 @@
     } catch(e) {}
     cont.innerHTML = list.map(t => {
       const done = countMap[String(t.id)] || 0, max = Number(t.max_users) || 0, left = max > 0 ? Math.max(0, max - done) : '∞';
-      return `<div class="list-item" style="margin:0 0 8px 0;"><div class="info"><h4 style="white-space:normal;">${t.is_active?'🟢':'🔴'} ${escHtml(t.title)}</h4><p>${t.from_promo?'📢 Promo':'👑 Admin'} • ${escHtml(t.category)} • +${Number(t.reward)||0}${(t.require_proof&&t.require_proof!=='none')?' • 🔒 Proof':''}<br>Done: <b>${done}</b> • Left: <b>${left}</b> • Max: ${max||'∞'}</p></div><div><button class="start-btn" style="background:#666;margin-bottom:4px;" onclick="toggleTaskActive(${Number(t.id)}, ${!t.is_active})">${t.is_active?'Off':'On'}</button><br><button class="start-btn" style="background:#c8102e;" onclick="deleteDbTask(${Number(t.id)})">Del</button></div></div>`;
+      return `<div class="list-item" style="margin:0 0 8px 0;flex-wrap:wrap;">
+        <div class="info" style="flex:1;min-width:60%;">
+          <h4 style="white-space:normal;">${t.is_active?'🟢':'🔴'} ${escHtml(t.title)}</h4>
+          <p>${t.from_promo?'📢 Promo':'👑 Admin'} • ${escHtml(t.category)} • +${Number(t.reward)||0}${(t.require_proof&&t.require_proof!=='none')?' • 🔒 Proof':''}<br>
+          Done: <b>${done}</b> • Left: <b>${left}</b> • Max: ${max||'∞'}</p>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <button class="start-btn" style="background:#666;padding:5px 10px;font-size:11px;" onclick="toggleTaskActive(${Number(t.id)}, ${!t.is_active})">${t.is_active?'Off':'On'}</button>
+          <button class="start-btn" style="background:#0284c7;padding:5px 10px;font-size:11px;" onclick="adminShowTaskCompleters(${Number(t.id)}, '${escHtml(t.title).replace(/'/g,"\\'")}')">👥 Who Did</button>
+          <button class="start-btn" style="background:#c8102e;padding:5px 10px;font-size:11px;" onclick="deleteDbTask(${Number(t.id)})">Del</button>
+        </div>
+        <div id="task-completers-${Number(t.id)}" style="width:100%;display:none;margin-top:8px;max-height:200px;overflow-y:auto;background:#f8fafc;border-radius:10px;padding:8px;font-size:12px;"></div>
+      </div>`;
     }).join('');
+  }
+
+  async function adminShowTaskCompleters(taskId, title) {
+    if (!isAdminUser() || !sb) return;
+    const box = document.getElementById('task-completers-' + taskId);
+    if (!box) return;
+    if (box.style.display === 'block' && box.dataset.loaded === '1') {
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = 'block';
+    box.innerHTML = '<div style="color:#888;padding:6px;">Loading completers...</div>';
+    try {
+      const { data } = await sb.from('completed_tasks').select('telegram_id, created_at').eq('task_id', String(taskId)).order('id', { ascending: false }).limit(80);
+      if (!data || !data.length) {
+        box.innerHTML = '<div style="color:#888;padding:6px;">No one has completed this task yet.</div>';
+        box.dataset.loaded = '1';
+        return;
+      }
+      // Also try to get names
+      const uids = [...new Set(data.map(d => d.telegram_id))];
+      let nameMap = {};
+      try {
+        const { data: users } = await sb.from('users').select('telegram_id, first_name, username').in('telegram_id', uids);
+        (users || []).forEach(u => { nameMap[u.telegram_id] = (u.first_name || '') + (u.username ? ' @'+u.username : ''); });
+      } catch(e) {}
+
+      box.innerHTML = `<div style="font-weight:800;color:#0284c7;margin-bottom:6px;">👥 ${data.length} users completed: ${escHtml(title||'')}</div>` +
+        data.map(c => {
+          const name = nameMap[c.telegram_id] || 'User';
+          return `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #e2e8f0;">
+            <div><b>${escHtml(name)}</b><br><span style="font-size:10px;color:#666;">ID: ${escHtml(c.telegram_id)}</span></div>
+            <div style="text-align:right;">
+              <button class="copy-chip" onclick="copyText('${escHtml(c.telegram_id)}','ID Copied!')">📋 ID</button>
+              <button class="start-btn" style="padding:3px 8px;font-size:10px;background:#3F51B5;margin-left:4px;" onclick="document.getElementById('admin-target-uid').value='${escHtml(c.telegram_id)}';adminInspectUser()">Inspect</button>
+              <div style="font-size:10px;color:#888;margin-top:2px;">${c.created_at ? new Date(c.created_at).toLocaleString() : ''}</div>
+            </div>
+          </div>`;
+        }).join('');
+      box.dataset.loaded = '1';
+    } catch(e) {
+      box.innerHTML = '<div style="color:#c8102e;">Failed to load completers</div>';
+    }
   }
 
   async function toggleTaskActive(id, newStatus) { if (!isAdminUser()) return; await sb.from('tasks').update({ is_active: newStatus }).eq('id', id); loadAdminTaskList(); }
