@@ -775,6 +775,50 @@
     </div>
 
     <div class="admin-acc">
+      <button class="admin-acc-btn" onclick="toggleAdminAcc(this)">🏆 Leaderboard Manager & Prizes</button>
+      <div class="admin-acc-body">
+        <div class="form-group">
+          <label>Leaderboard Type</label>
+          <select id="admin-lb-type" onchange="loadAdminLeaderboard()">
+            <option value="balance">Top Balance (All Time)</option>
+            <option value="referral">Top Referrers</option>
+            <option value="earn_today">Top Earners — Today</option>
+            <option value="earn_week">Top Earners — This Week</option>
+            <option value="earn_month">Top Earners — This Month</option>
+            <option value="tasks">Top Task Completers</option>
+          </select>
+        </div>
+        <button class="gold-btn" style="width:100%;margin-bottom:10px;" onclick="loadAdminLeaderboard()">🔄 Load Leaderboard</button>
+        <div id="admin-lb-list" style="max-height:280px;overflow-y:auto;margin-bottom:14px;font-size:13px;"></div>
+
+        <div style="border-top:1px solid #eee;padding-top:12px;">
+          <div style="font-weight:800;color:#c8102e;margin-bottom:8px;">🎁 Set Prize Coins for Top Places</div>
+          <div class="form-row">
+            <div class="form-group"><label>1st Place Coins</label><input type="number" id="lb-prize-1" value="100" min="0"></div>
+            <div class="form-group"><label>2nd Place Coins</label><input type="number" id="lb-prize-2" value="50" min="0"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>3rd Place Coins</label><input type="number" id="lb-prize-3" value="25" min="0"></div>
+            <div class="form-group"><label>4th–10th Coins</label><input type="number" id="lb-prize-4to10" value="10" min="0"></div>
+          </div>
+          <div class="form-group">
+            <label>Prize applies to which leaderboard?</label>
+            <select id="lb-prize-type">
+              <option value="balance">Top Balance</option>
+              <option value="referral">Top Referrers</option>
+              <option value="earn_today">Top Earners Today</option>
+              <option value="earn_week">Top Earners Week</option>
+              <option value="earn_month">Top Earners Month</option>
+            </select>
+          </div>
+          <button class="gold-btn" style="width:100%;margin-bottom:8px;" onclick="saveLeaderboardPrizes()">💾 Save Prize Settings</button>
+          <button class="start-btn" style="width:100%;background:#16a34a;" onclick="distributeLeaderboardPrizes()">🎁 Distribute Prizes Now (Top 10)</button>
+          <p style="font-size:11px;color:#666;margin-top:8px;">Prizes are paid from system. Only click Distribute after you verify the ranking is correct.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="admin-acc">
       <button class="admin-acc-btn" onclick="toggleAdminAcc(this)">💳 Pending Payouts & Withdrawal History</button>
       <div class="admin-acc-body">
         <button class="gold-btn" style="width:100%;font-size:12px;margin-bottom:8px;" onclick="loadAdminPayouts()">🔄 Refresh Pending Payouts</button>
@@ -1193,6 +1237,8 @@
   <div class="nav-item" onclick="showPage('profile')"><span class="icon">👤</span>Profile</div>
 </div>
 <script>
+
+
 
   // ========== CANVAS ROUNDRECT POLYFILL FOR OLDER WEBVIEWS ==========
   if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) {
@@ -5835,12 +5881,64 @@
         }).join('');
     } else if (type === 'tasks') {
       if (!comps.length) { box.innerHTML = '<div style="color:#888;padding:8px;">No completed tasks found</div>'; return; }
-      box.innerHTML = '<div style="font-weight:800;color:#059669;margin-bottom:6px;">✅ Completed Tasks</div>' +
-        comps.map(c => `<div style="padding:6px 0;border-bottom:1px solid #eee;">
-          Task ID: <b>${escHtml(String(c.task_id))}</b> &nbsp; 
-          <button class="copy-chip" onclick="copyText('${escHtml(String(c.task_id))}','Task ID Copied!')">📋</button>
-          <br><span style="font-size:10px;color:#888;">${c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span>
-        </div>`).join('');
+      box.innerHTML = '<div style="color:#888;padding:8px;">Loading task titles & rewards...</div>';
+
+      // Fetch task details + matching transactions for rewards
+      (async () => {
+        const taskIds = [...new Set(comps.map(c => Number(c.task_id)).filter(Boolean))];
+        let taskMap = {};
+        try {
+          if (taskIds.length) {
+            const { data: tRows } = await sb.from('tasks').select('id, title, reward, category').in('id', taskIds);
+            (tRows || []).forEach(t => { taskMap[String(t.id)] = t; });
+          }
+        } catch(e) {}
+
+        // Also look at transactions of type task / task_pending for this user to get actual credited amount
+        let rewardMap = {}; // task_id -> amount
+        try {
+          const { data: taskTxs } = await sb.from('transactions')
+            .select('amount, description, type, created_at')
+            .eq('telegram_id', uid)
+            .in('type', ['task', 'task_pending', 'official', 'auto_earn', 'game'])
+            .order('id', { ascending: false })
+            .limit(80);
+          (taskTxs || []).forEach(tx => {
+            // Try to match by description containing task title or just keep recent positive ones
+            if (Number(tx.amount) > 0) {
+              rewardMap[tx.description || tx.type] = Number(tx.amount);
+            }
+          });
+        } catch(e) {}
+
+        let totalEarned = 0;
+        const rows = comps.map(c => {
+          const t = taskMap[String(c.task_id)] || {};
+          const title = t.title || ('Task #' + c.task_id);
+          const reward = Number(t.reward) || 0;
+          totalEarned += reward;
+          return `<div style="padding:8px 0;border-bottom:1px solid #eee;">
+            <div style="font-weight:800;color:#1e293b;margin-bottom:2px;">${escHtml(title)}</div>
+            <div style="font-size:12px;color:#555;">
+              Category: <b>${escHtml(t.category || '-')}</b> &nbsp;•&nbsp;
+              Earned: <b style="color:#16a34a;">+${reward} Coins</b>
+            </div>
+            <div style="font-size:10px;color:#888;margin-top:3px;">
+              Task ID: ${escHtml(String(c.task_id))} &nbsp;
+              <button class="copy-chip" onclick="copyText('${escHtml(String(c.task_id))}','Task ID Copied!')">📋</button>
+              &nbsp;•&nbsp; ${c.created_at ? new Date(c.created_at).toLocaleString() : ''}
+            </div>
+          </div>`;
+        }).join('');
+
+        box.innerHTML = `
+          <div style="font-weight:800;color:#059669;margin-bottom:4px;">✅ Completed Tasks (${comps.length})</div>
+          <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:13px;">
+            Approximate total from these tasks: <b style="color:#16a34a;">+${totalEarned} Coins</b>
+          </div>
+          ${rows}
+        `;
+      })();
     } else if (type === 'wd') {
       if (!wds.length) { box.innerHTML = '<div style="color:#888;padding:8px;">No withdrawals found</div>'; return; }
       box.innerHTML = '<div style="font-weight:800;color:#d97706;margin-bottom:6px;">💳 Withdrawal History</div>' +
@@ -6159,6 +6257,171 @@
     const map = { home:0, earn:1, promote:2, fun:3, profile:4, wallet:0, refer:4, admin:4, leaderboard:0, 'category-tasks':1, 'chat-page':3, 'promote-form':2, 'promo-history':2, 'withdraw-form':0 };
     if (map[id] !== undefined) document.querySelectorAll('.nav-item')[map[id]].classList.add('active');
   }
+
+
+  // ========== ADMIN LEADERBOARD MANAGER ==========
+  let lbPrizeSettings = { balance: {1:100,2:50,3:25,4:10}, referral: {1:100,2:50,3:25,4:10}, earn_today: {1:100,2:50,3:25,4:10}, earn_week: {1:150,2:80,3:40,4:15}, earn_month: {1:300,2:150,3:80,4:30} };
+
+  async function loadAdminLeaderboard() {
+    if (!isAdminUser() || !sb) return;
+    const cont = document.getElementById('admin-lb-list');
+    if (!cont) return;
+    cont.innerHTML = '<div style="text-align:center;color:#888;padding:12px;">Loading ranking...</div>';
+    const type = document.getElementById('admin-lb-type')?.value || 'balance';
+
+    try {
+      let rows = [];
+      if (type === 'balance') {
+        const { data } = await sb.from('users').select('telegram_id, first_name, username, balance').order('balance', { ascending: false }).limit(25);
+        rows = (data || []).map(u => ({ id: u.telegram_id, name: u.first_name || 'User', username: u.username, value: Number(u.balance)||0, label: 'coins' }));
+      } else if (type === 'referral') {
+        const { data } = await sb.from('users').select('telegram_id, first_name, username, referral_count, referral_earnings').order('referral_count', { ascending: false }).limit(25);
+        rows = (data || []).map(u => ({ id: u.telegram_id, name: u.first_name || 'User', username: u.username, value: Number(u.referral_count)||0, label: 'invites', extra: (u.referral_earnings||0) + ' coins' }));
+      } else if (type === 'tasks') {
+        // Top task completers by count
+        const { data } = await sb.from('completed_tasks').select('telegram_id').limit(2000);
+        const count = {};
+        (data || []).forEach(r => { count[r.telegram_id] = (count[r.telegram_id] || 0) + 1; });
+        const sorted = Object.entries(count).sort((a,b) => b[1]-a[1]).slice(0, 25);
+        const uids = sorted.map(x => x[0]);
+        let nameMap = {};
+        if (uids.length) {
+          const { data: us } = await sb.from('users').select('telegram_id, first_name, username').in('telegram_id', uids);
+          (us || []).forEach(u => nameMap[u.telegram_id] = u);
+        }
+        rows = sorted.map(([id, cnt]) => {
+          const u = nameMap[id] || {};
+          return { id, name: u.first_name || 'User', username: u.username, value: cnt, label: 'tasks' };
+        });
+      } else {
+        // Time-based earners from transactions
+        const now = new Date();
+        let since = new Date(now);
+        if (type === 'earn_today') since.setHours(0,0,0,0);
+        else if (type === 'earn_week') { since.setDate(now.getDate() - 7); since.setHours(0,0,0,0); }
+        else if (type === 'earn_month') { since.setDate(1); since.setHours(0,0,0,0); }
+
+        const { data: txs } = await sb.from('transactions')
+          .select('telegram_id, amount, created_at')
+          .gt('amount', 0)
+          .gte('created_at', since.toISOString())
+          .in('type', ['task','task_pending','auto_earn','daily','game','official','referral','referral_welcome','signup'])
+          .limit(3000);
+
+        const sum = {};
+        (txs || []).forEach(t => {
+          const id = t.telegram_id;
+          sum[id] = (sum[id] || 0) + (Number(t.amount) || 0);
+        });
+        const sorted = Object.entries(sum).sort((a,b) => b[1]-a[1]).slice(0, 25);
+        const uids = sorted.map(x => x[0]);
+        let nameMap = {};
+        if (uids.length) {
+          const { data: us } = await sb.from('users').select('telegram_id, first_name, username').in('telegram_id', uids);
+          (us || []).forEach(u => nameMap[u.telegram_id] = u);
+        }
+        rows = sorted.map(([id, val]) => {
+          const u = nameMap[id] || {};
+          return { id, name: u.first_name || 'User', username: u.username, value: val, label: 'coins earned' };
+        });
+      }
+
+      if (!rows.length) {
+        cont.innerHTML = '<div style="text-align:center;color:#888;padding:12px;">No data for this leaderboard yet</div>';
+        return;
+      }
+
+      cont.innerHTML = rows.map((r, i) => {
+        const medal = i===0 ? '🥇' : i===1 ? '🥈' : i===2 ? '🥉' : (i+1) + '.';
+        const uname = r.username ? ' @' + escHtml(r.username) : '';
+        return `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px 6px;border-bottom:1px solid #eee;">
+          <div style="min-width:0;flex:1;">
+            <b>${medal} ${escHtml(r.name)}</b>${uname}<br>
+            <span style="font-size:11px;color:#666;">ID: ${escHtml(r.id)}</span>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:900;color:#c8102e;">${r.value.toLocaleString()} ${r.label}</div>
+            ${r.extra ? '<div style="font-size:10px;color:#888;">'+escHtml(r.extra)+'</div>' : ''}
+            <button class="copy-chip" style="margin-top:3px;" onclick="copyText('${escHtml(r.id)}','ID Copied!')">📋</button>
+            <button class="start-btn" style="padding:3px 8px;font-size:10px;background:#3F51B5;margin-left:4px;" onclick="document.getElementById('admin-target-uid').value='${escHtml(r.id)}';adminInspectUser()">Inspect</button>
+          </div>
+        </div>`;
+      }).join('');
+    } catch(e) {
+      cont.innerHTML = '<div style="color:#c8102e;padding:10px;">Error loading: ' + escHtml(e.message || String(e)) + '</div>';
+    }
+  }
+
+  async function saveLeaderboardPrizes() {
+    if (!isAdminUser()) return;
+    const type = document.getElementById('lb-prize-type')?.value || 'balance';
+    lbPrizeSettings[type] = {
+      1: Math.max(0, Number(document.getElementById('lb-prize-1')?.value) || 0),
+      2: Math.max(0, Number(document.getElementById('lb-prize-2')?.value) || 0),
+      3: Math.max(0, Number(document.getElementById('lb-prize-3')?.value) || 0),
+      4: Math.max(0, Number(document.getElementById('lb-prize-4to10')?.value) || 0)
+    };
+    if (sb) await sb.from('app_settings').upsert([{ setting_key: 'lb_prize_settings', setting_value: JSON.stringify(lbPrizeSettings) }]);
+    alert('✅ Prize settings saved for ' + type);
+  }
+
+  async function distributeLeaderboardPrizes() {
+    if (!isAdminUser() || !sb) return;
+    const type = document.getElementById('lb-prize-type')?.value || 'balance';
+    if (!confirm('Distribute prizes for current "' + type + '" ranking to Top 10 users?\nThis will credit coins immediately.')) return;
+
+    // Re-load ranking
+    const listEl = document.getElementById('admin-lb-list');
+    // Force correct type
+    if (document.getElementById('admin-lb-type')) document.getElementById('admin-lb-type').value = type;
+    await loadAdminLeaderboard();
+
+    // We need the ranked IDs. For safety we re-query quickly.
+    let rankedIds = [];
+    try {
+      if (type === 'balance') {
+        const { data } = await sb.from('users').select('telegram_id').order('balance', { ascending: false }).limit(10);
+        rankedIds = (data || []).map(u => u.telegram_id);
+      } else if (type === 'referral') {
+        const { data } = await sb.from('users').select('telegram_id').order('referral_count', { ascending: false }).limit(10);
+        rankedIds = (data || []).map(u => u.telegram_id);
+      } else {
+        // For time-based we reuse the same logic as loadAdminLeaderboard (simplified)
+        const now = new Date();
+        let since = new Date(now);
+        if (type === 'earn_today') since.setHours(0,0,0,0);
+        else if (type === 'earn_week') { since.setDate(now.getDate() - 7); since.setHours(0,0,0,0); }
+        else if (type === 'earn_month') { since.setDate(1); since.setHours(0,0,0,0); }
+        const { data: txs } = await sb.from('transactions').select('telegram_id, amount').gt('amount', 0).gte('created_at', since.toISOString()).limit(3000);
+        const sum = {};
+        (txs || []).forEach(t => { sum[t.telegram_id] = (sum[t.telegram_id] || 0) + (Number(t.amount)||0); });
+        rankedIds = Object.entries(sum).sort((a,b) => b[1]-a[1]).slice(0,10).map(x => x[0]);
+      }
+    } catch(e) { alert('Failed to get ranking: ' + e.message); return; }
+
+    if (!rankedIds.length) return alert('No users found in ranking');
+
+    const prizes = lbPrizeSettings[type] || {1:100,2:50,3:25,4:10};
+    let paid = 0;
+    for (let i = 0; i < rankedIds.length; i++) {
+      const place = i + 1;
+      let amount = 0;
+      if (place === 1) amount = prizes[1] || 0;
+      else if (place === 2) amount = prizes[2] || 0;
+      else if (place === 3) amount = prizes[3] || 0;
+      else amount = prizes[4] || 0;
+      if (amount <= 0) continue;
+      const { data: rpcData, error } = await sb.rpc('secure_credit_balance', {
+        p_telegram_id: String(rankedIds[i]),
+        p_amount: amount,
+        p_type: 'admin',
+        p_description: 'Leaderboard Prize #' + place + ' (' + type + ')'
+      });
+      if (!error && rpcData && rpcData.success !== false) paid++;
+    }
+    alert('🎁 Distributed prizes to ' + paid + ' users!');
+  }
+
 
   // ========== BOOT ==========
   initApp();
