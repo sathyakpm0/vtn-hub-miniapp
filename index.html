@@ -1240,6 +1240,10 @@
 
 
 
+
+
+
+
   // ========== CANVAS ROUNDRECT POLYFILL FOR OLDER WEBVIEWS ==========
   if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) {
     CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -5832,7 +5836,7 @@
     if (!data) { cont.innerHTML = '<span style="color:#c8102e;">User not found</span>'; return; }
 
     // Fetch recent transactions (earnings focus)
-    const { data: txs } = await sb.from('transactions').select('*').eq('telegram_id', uid).order('id', { ascending: false }).limit(40);
+    const { data: txs } = await sb.from('transactions').select('*').eq('telegram_id', uid).order('id', { ascending: false }).limit(150);
     // Fetch completed tasks
     const { data: comps } = await sb.from('completed_tasks').select('*').eq('telegram_id', uid).order('id', { ascending: false }).limit(30);
     // Fetch withdrawals
@@ -5871,11 +5875,37 @@
 
     if (type === 'tx') {
       if (!txs.length) { box.innerHTML = '<div style="color:#888;padding:8px;">No transactions found</div>'; return; }
-      box.innerHTML = '<div style="font-weight:800;color:#c8102e;margin-bottom:6px;">📋 Recent Transactions (how they earned)</div>' +
+
+      // Calculate summary
+      let totalIn = 0, totalOut = 0;
+      const byType = {};
+      txs.forEach(t => {
+        const amt = Number(t.amount) || 0;
+        if (amt > 0) totalIn += amt; else totalOut += Math.abs(amt);
+        const key = t.type || 'other';
+        if (!byType[key]) byType[key] = { in: 0, out: 0, count: 0 };
+        if (amt > 0) byType[key].in += amt; else byType[key].out += Math.abs(amt);
+        byType[key].count++;
+      });
+
+      let summaryHtml = `
+        <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px;">
+          <div style="font-weight:900;color:#c8102e;margin-bottom:6px;">📊 Transaction Summary (last ${txs.length} records)</div>
+          <div>Total Credited: <b style="color:#16a34a;">+${totalIn.toLocaleString()}</b></div>
+          <div>Total Debited: <b style="color:#c8102e;">-${totalOut.toLocaleString()}</b></div>
+          <div style="margin-top:6px;font-size:12px;color:#555;">By Type:</div>
+          ${Object.entries(byType).map(([k,v]) => 
+            `<div style="font-size:11px;padding:2px 0;">• <b>${escHtml(k)}</b>: ${v.count} times | In: +${v.in} | Out: -${v.out}</div>`
+          ).join('')}
+        </div>
+      `;
+
+      box.innerHTML = summaryHtml +
+        '<div style="font-weight:800;color:#c8102e;margin-bottom:6px;">📋 Full Transaction List</div>' +
         txs.map(t => {
           const pos = Number(t.amount) > 0;
           return `<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #eee;">
-            <div style="flex:1;min-width:0;"><b>${escHtml(t.description || t.type)}</b><br><span style="font-size:10px;color:#888;">${t.created_at ? new Date(t.created_at).toLocaleString() : ''}</span></div>
+            <div style="flex:1;min-width:0;"><b>${escHtml(t.description || t.type)}</b><br><span style="font-size:10px;color:#888;">${t.created_at ? new Date(t.created_at).toLocaleString() : ''} • ${escHtml(t.type||'')}</span></div>
             <div style="font-weight:900;color:${pos?'#16a34a':'#c8102e'};">${pos?'+':''}${t.amount}</div>
           </div>`;
         }).join('');
