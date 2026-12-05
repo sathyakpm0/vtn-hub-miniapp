@@ -507,7 +507,7 @@
     <div class="section-title">Order Promotion (Auto-Added to Tasks)</div>
     <div class="list-item" onclick="openPromoteForm('channel')"><div class="icon" style="background:#c8102e;">📢</div><div class="info"><h4>Promote Channel / Group</h4><p>Members for your community</p></div><button class="start-btn">Buy</button></div>
     <div class="list-item" onclick="openPromoteForm('bot')"><div class="icon" style="background:#9C27B0;">🤖</div><div class="info"><h4>Promote Bot</h4><p>Active bot users + preview SS</p></div><button class="start-btn">Buy</button></div>
-    <div class="list-item" onclick="openPromoteForm('views')"><div class="icon" style="background:#3F51B5;">👀</div><div class="info"><h4>Views & Likes</h4><p>Post views & reactions</p></div><button class="start-btn">Buy</button></div>
+    <div class="list-item" onclick="openPromoteForm('views')"><div class="icon" style="background:#3F51B5;">👀</div><div class="info"><h4>Post Views & Likes</h4><p>Use post link • Views & reactions</p></div><button class="start-btn">Buy</button></div>
     <div class="list-item" onclick="openPromoteForm('watch')"><div class="icon" style="background:#E91E63;">▶️</div><div class="info"><h4>Promote Video / Watch</h4><p>Video watch time & traffic</p></div><button class="start-btn">Buy</button></div>
     <div class="list-item" onclick="openPromoteForm('install')"><div class="icon" style="background:#4CAF50;">📱</div><div class="info"><h4>App Installs</h4><p>Real app installs + preview SS</p></div><button class="start-btn">Buy</button></div>
     <div class="list-item" onclick="openPromoteForm('website')"><div class="icon" style="background:#00BCD4;">🌐</div><div class="info"><h4>Website Traffic</h4><p>Web visitors + preview SS</p></div><button class="start-btn">Buy</button></div>
@@ -785,8 +785,13 @@
             <option value="earn_today">Top Earners — Today</option>
             <option value="earn_week">Top Earners — This Week</option>
             <option value="earn_month">Top Earners — This Month</option>
+            <option value="earn_custom">Top Earners — Custom Days</option>
             <option value="tasks">Top Task Completers</option>
           </select>
+        </div>
+        <div class="form-group" id="lb-custom-days-wrap" style="display:none;">
+          <label>Custom period (last X days)</label>
+          <input type="number" id="admin-lb-custom-days" value="7" min="1" max="90" onchange="loadAdminLeaderboard()">
         </div>
         <button class="gold-btn" style="width:100%;margin-bottom:10px;" onclick="loadAdminLeaderboard()">🔄 Load Leaderboard</button>
         <div id="admin-lb-list" style="max-height:280px;overflow-y:auto;margin-bottom:14px;font-size:13px;"></div>
@@ -1244,6 +1249,254 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   // ========== CANVAS ROUNDRECT POLYFILL FOR OLDER WEBVIEWS ==========
   if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) {
     CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -1393,6 +1646,7 @@
   let userNotifications = [];
   let autoEarnAds = [], autoEarnReward = 5, autoEarnTimerSec = 15, autoEarnWaitSec = 60;
   let autoEarnActive = false, autoEarnIndex = 0, autoEarnLoopTimer = null, autoEarnProgressTimer = null, autoEarnFailCount = 0;
+  let lastAutoEarnAt = Number(localStorage.getItem('vtn_last_autoearn_' + (typeof userId !== 'undefined' ? userId : '0')) || 0);
   let monetagZone = '', monetagScriptUrl = '', adsgramBlockId = '', monetagReady = false, adsgramController = null;
   let adNetworkMode = 'auto', adModeAutoEarn = 'list', adModeCheckin = 'default', adModeGame = 'default';
   let adsterraDirectUrl = '', adsterraScriptUrl = '';
@@ -2230,8 +2484,19 @@
       if (status) status.innerText = 'Running... watching ads in loop';
       if (prog) prog.style.display = 'block';
     } else {
-      btn.innerText = 'Turn ON'; btn.style.background = 'linear-gradient(90deg, #ffd700, #ffb700)'; btn.style.color = '#5c3d00';
-      if (status) status.innerText = 'Watch admin ads in loop • Earn coins';
+      const now = Date.now();
+      const waitMs = Math.max(30, Number(autoEarnWaitSec) || 60) * 1000;
+      const remaining = Math.ceil((lastAutoEarnAt + waitMs - now) / 1000);
+      if (lastAutoEarnAt > 0 && remaining > 0) {
+        btn.innerText = 'Wait ' + remaining + 's';
+        btn.style.background = '#94a3b8'; btn.style.color = '#fff';
+        if (status) status.innerText = 'Cooldown active • Next Auto Earn in ' + remaining + 's';
+        // Refresh button text every second while in cooldown
+        setTimeout(updateAutoEarnBtn, 1000);
+      } else {
+        btn.innerText = 'Turn ON'; btn.style.background = 'linear-gradient(90deg, #ffd700, #ffb700)'; btn.style.color = '#5c3d00';
+        if (status) status.innerText = 'Watch admin ads in loop • Earn coins';
+      }
       if (prog) prog.style.display = 'none';
     }
   }
@@ -2240,6 +2505,15 @@
     if (isAppPaused()) return showPausedMessage();
     if (!(await ensureVerifiedAccessAsync())) return;
     if (autoEarnActive) { stopAutoEarn(); alert('Auto Earn stopped.'); return; }
+
+    // HARD COOLDOWN: cannot start again until wait time has passed since last reward
+    const now = Date.now();
+    const waitMs = Math.max(30, Number(autoEarnWaitSec) || 60) * 1000;
+    const remaining = Math.ceil((lastAutoEarnAt + waitMs - now) / 1000);
+    if (lastAutoEarnAt > 0 && remaining > 0) {
+      return alert('⏳ Please wait ' + remaining + ' more seconds before starting Auto Earn again.\n(Anti-abuse protection)');
+    }
+
     const hasSdkMode = (adModeAutoEarn === 'adsgram' && adsgramBlockId) || (adModeAutoEarn === 'monetag' && monetagZone) || (adModeAutoEarn === 'adsterra' && adsterraDirectUrl) || (adModeAutoEarn === 'random' && (adsgramBlockId || monetagZone || adsterraDirectUrl || autoEarnAds.length));
     if (!hasSdkMode && (!autoEarnAds || autoEarnAds.length === 0)) return alert('No Auto Earn ads configured yet.');
     autoEarnActive = true; autoEarnIndex = 0; autoEarnFailCount = 0; updateAutoEarnBtn();
@@ -2285,8 +2559,26 @@
 
   async function finishAutoAd(ad) {
     closeVideoPlayer();
+
+    // Enforce minimum gap even if timer was bypassed
+    const now = Date.now();
+    const waitMs = Math.max(30, Number(autoEarnWaitSec) || 60) * 1000;
+    if (lastAutoEarnAt > 0 && (now - lastAutoEarnAt) < waitMs) {
+      const remain = Math.ceil((waitMs - (now - lastAutoEarnAt)) / 1000);
+      const msg = document.getElementById('auto-earn-msg');
+      if (msg) msg.innerText = 'Too fast! Wait ' + remain + 's...';
+      if (autoEarnLoopTimer) clearTimeout(autoEarnLoopTimer);
+      autoEarnLoopTimer = setTimeout(() => { if (autoEarnActive) runAutoEarnCycle(); }, Math.max(1000, waitMs - (now - lastAutoEarnAt)));
+      return;
+    }
+
     const ok = await recordTx(autoEarnReward, 'auto_earn', 'Auto Earn: ' + (ad.title || 'Ad'));
     if (!ok) { stopAutoEarn(); return; }
+
+    // Record successful reward time (prevents rapid start/stop abuse)
+    lastAutoEarnAt = Date.now();
+    try { localStorage.setItem('vtn_last_autoearn_' + userId, String(lastAutoEarnAt)); } catch(e) {}
+
     autoEarnFailCount = 0;
     const msg = document.getElementById('auto-earn-msg'), bar = document.getElementById('auto-earn-bar');
     if (msg) msg.innerText = `+${autoEarnReward} Coins! Waiting ${autoEarnWaitSec}s for next ad...`;
@@ -2427,13 +2719,36 @@
     if (!sb) return;
     const box = document.getElementById('chat-box');
     box.innerHTML = '<div style="text-align:center;color:#888;">Loading...</div>';
-    const { data } = await sb.from('chat_messages').select('*').order('id', {ascending:false}).limit(40);
+    const { data } = await sb.from('chat_messages').select('*').order('id', {ascending:false}).limit(50);
     box.innerHTML = '';
     (data || []).reverse().forEach(m => {
       const isMe = String(m.telegram_id) === String(userId);
-      box.innerHTML += `<div class="chat-bubble ${isMe?'mine':''}"><div class="sender">${escHtml(m.sender_name)}</div><div>${escHtml(m.message)}</div></div>`;
+      const canDelete = isMe || isAdminUser();
+      const delBtn = canDelete
+        ? `<button onclick="deleteChatMessage(${Number(m.id)})" style="background:none;border:none;color:#c8102e;font-size:11px;font-weight:800;cursor:pointer;margin-left:8px;padding:0;">🗑</button>`
+        : '';
+      box.innerHTML += `<div class="chat-bubble ${isMe?'mine':''}" id="chat-msg-${Number(m.id)}">
+        <div class="sender" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>${escHtml(m.sender_name)}</span>${delBtn}
+        </div>
+        <div>${escHtml(m.message)}</div>
+      </div>`;
     });
     box.scrollTop = box.scrollHeight;
+  }
+
+  async function deleteChatMessage(msgId) {
+    if (!sb || !msgId) return;
+    if (!confirm('Delete this message?')) return;
+    try {
+      // Owner or admin can delete
+      let q = sb.from('chat_messages').delete().eq('id', msgId);
+      if (!isAdminUser()) q = q.eq('telegram_id', String(userId));
+      const { error } = await q;
+      if (error) return alert('Could not delete: ' + error.message);
+      const el = document.getElementById('chat-msg-' + msgId);
+      if (el) el.remove();
+    } catch(e) { alert('Delete failed'); }
   }
 
   async function sendChatMessage() {
@@ -2457,7 +2772,7 @@
     if (!(await ensureVerifiedAccessAsync())) return;
     if (isCategoryPaused(cat)) return showPausedMessage(cat.toUpperCase() + ' category is temporarily paused by admin.');
     currentCategory = cat;
-    const names = { watch:'Watch & Earn', views:'Views & Likes', join:'Join Communities', bot:'Bot Tasks', install:'Install Apps', website:'Website Visits', affiliate:'Affiliate Offers', products:'Product Views', other:'General Tasks' };
+    const names = { watch:'Watch & Earn', views:'Post Views & Likes (use post link)', join:'Join Communities', bot:'Bot Tasks', install:'Install Apps', website:'Website Visits', affiliate:'Affiliate Offers', products:'Product Views', other:'General Tasks' };
     document.getElementById('category-title').innerText = names[cat] || 'Tasks';
     showPage('category-tasks'); loadCategoryTasks(cat);
   }
@@ -2560,29 +2875,61 @@
     activeTaskNeedsProof = needsProof;
     if (proofBox) {
       proofBox.style.display = needsProof ? 'block' : 'none';
-      if (needsProof && proofLabel) proofLabel.innerText = task.require_proof === 'ss' ? 'Upload screenshot or paste link / text' : 'Enter UID / Order ID / text (or upload SS)';
+      if (needsProof && proofLabel) {
+      if (task.require_proof === 'ss') {
+        proofLabel.innerText = '📸 Upload Screenshot (required) — clear photo of completed action';
+        if (proofInput) proofInput.placeholder = 'Optional note / link (screenshot is main proof)';
+      } else {
+        proofLabel.innerText = '🔑 Enter your UID / Order ID / Referral Code (required)';
+        if (proofInput) proofInput.placeholder = 'Paste UID or Order ID here';
+      }
+    }
     }
 
-    modal.style.display = 'flex'; claimBtn.disabled = true; claimBtn.innerText = 'Stay on this screen...'; prog.style.width = '0%';
-    if (task.link) openLinkInTelegram(task.link);
+    modal.style.display = 'flex'; prog.style.width = '0%';
+    const heavyCats = ['install', 'products', 'affiliate', 'website'];
+    const isHeavy = heavyCats.includes(String(task.category || '').toLowerCase());
 
-    const totalSecs = Math.max(5, Number(task.wait_seconds) || 10);
-    taskEndAt = Date.now() + totalSecs * 1000;
-    if (activeTaskInterval) clearInterval(activeTaskInterval);
-    activeTaskInterval = setInterval(() => {
-      const leftMs = taskEndAt - Date.now(), remain = Math.ceil(leftMs / 1000);
-      prog.style.width = Math.max(0, Math.min(100, Math.floor(((totalSecs * 1000 - leftMs) / (totalSecs * 1000)) * 100))) + '%';
-      if (remain > 0) {
-        taskTimerFinished = false; claimBtn.disabled = true;
-        countdown.innerText = 'Please wait ' + remain + 's... (do not leave early)';
-        claimBtn.innerText = 'Wait ' + remain + 's';
-      } else {
-        taskTimerFinished = true; clearInterval(activeTaskInterval); activeTaskInterval = null;
-        countdown.innerText = needsProof ? '✅ Timer done — upload/enter proof before submitting!' : '✅ Timer Complete!';
-        claimBtn.disabled = false; claimBtn.innerText = needsProof ? 'Submit Proof for Review' : ('Claim +' + task.reward + ' Coins');
-      }
-    }, 200);
-    document.addEventListener('visibilitychange', onTaskVisibility);
+    // Helper to start the actual timer + open link
+    window._startTaskTimerNow = function() {
+      if (task.link) openLinkInTelegram(task.link);
+      const totalSecs = Math.max(5, Number(task.wait_seconds) || 10);
+      taskEndAt = Date.now() + totalSecs * 1000;
+      claimBtn.disabled = true;
+      claimBtn.innerText = 'Stay on this screen...';
+      if (countdown) countdown.innerText = 'Please wait ' + totalSecs + 's... (do not leave early)';
+      if (activeTaskInterval) clearInterval(activeTaskInterval);
+      activeTaskInterval = setInterval(() => {
+        const leftMs = taskEndAt - Date.now(), remain = Math.ceil(leftMs / 1000);
+        prog.style.width = Math.max(0, Math.min(100, Math.floor(((totalSecs * 1000 - leftMs) / (totalSecs * 1000)) * 100))) + '%';
+        if (remain > 0) {
+          taskTimerFinished = false; claimBtn.disabled = true;
+          countdown.innerText = 'Please wait ' + remain + 's... (do not leave early)';
+          claimBtn.innerText = 'Wait ' + remain + 's';
+        } else {
+          taskTimerFinished = true; clearInterval(activeTaskInterval); activeTaskInterval = null;
+          countdown.innerText = needsProof ? '✅ Timer done — upload/enter proof before submitting!' : '✅ Timer Complete!';
+          claimBtn.disabled = false;
+          claimBtn.innerText = needsProof ? 'Submit Proof for Review' : ('Claim +' + task.reward + ' Coins');
+        }
+      }, 200);
+      document.addEventListener('visibilitychange', onTaskVisibility);
+    };
+
+    // Store original handler
+    window._taskWaitingToStart = false;
+    if (isHeavy) {
+      // Step 1: Show details first, user must click Start
+      if (proofBox) proofBox.style.display = 'none';
+      claimBtn.disabled = false;
+      claimBtn.innerText = '▶ Start Task';
+      if (countdown) countdown.innerText = 'Read the details carefully, then tap Start Task';
+      window._taskWaitingToStart = true;
+    } else {
+      // Simple tasks — start immediately
+      if (proofBox) proofBox.style.display = needsProof ? 'block' : 'none';
+      window._startTaskTimerNow();
+    }
   }
 
   function onTaskVisibility() {
@@ -2603,6 +2950,14 @@
 
   async function confirmActiveTask() {
     if (!activeExecutingTask) return;
+    // Handle "Start Task" step for Install / Products / Affiliates
+    if (window._taskWaitingToStart) {
+      window._taskWaitingToStart = false;
+      const proofBox = document.getElementById('tm-proof-box');
+      if (proofBox && activeTaskNeedsProof) proofBox.style.display = 'block';
+      if (typeof window._startTaskTimerNow === 'function') window._startTaskTimerNow();
+      return;
+    }
     if (!isRealTelegramUser()) return alert('Open from official Telegram bot to earn.');
     if (!taskTimerFinished || Date.now() < taskEndAt) return alert('⏳ Please wait full timer.');
 
@@ -2675,7 +3030,7 @@
     if (isCategoryPaused('promote')) return showPausedMessage('Promote is temporarily paused by admin.');
     if (!(await ensureVerifiedAccessAsync())) return;
     currentPromoType = type; promoImageData = ''; currentTopPromoBid = 0;
-    const titles = { channel:'Promote Channel / Group', bot:'Promote Bot', views:'Views & Likes', watch:'Promote Video / Watch', install:'App Installs', website:'Website Traffic', affiliate:'Affiliate Offer', products:'Product Promotion', banner:'Place Banner Ad', monetize:'Monetize Channel / Group' };
+    const titles = { channel:'Promote Channel / Group', bot:'Promote Bot', views:'Post Views & Likes (use post link)', watch:'Promote Video / Watch', install:'App Installs', website:'Website Traffic', affiliate:'Affiliate Offer', products:'Product Promotion', banner:'Place Banner Ad', monetize:'Monetize Channel / Group' };
     document.getElementById('promote-form-title').innerText = titles[type] || 'Order Promotion';
     document.getElementById('promo-link').value = '';
     document.getElementById('promo-qty').value = type === 'banner' || type === 'monetize' ? 1 : 100;
@@ -2856,17 +3211,30 @@
   async function startCrossPromo() {
     if (isAppPaused()) return showPausedMessage();
     if (!(await ensureVerifiedAccessAsync())) return;
+    // Limit: only 1 free cross promotion per day
     const key = 'vtn_cross_' + userId + '_' + new Date().toDateString();
     let count = Number(localStorage.getItem(key) || 0);
-    if (count >= 3) return alert('You already used 3 free cross promotions today.');
-    const raw = prompt('Enter your Channel / Bot / Post link:');
+    if (count >= 1) return alert('You already used your free cross promotion for today.\nCome back tomorrow.');
+    const raw = prompt('Enter your Bot / Channel / Post link to cross promote:');
     if (!raw) return;
     const link = safeUrl(raw);
     if (!link) return alert('Please enter a valid http/https or t.me link.');
     if (hasIllegalBettingContent(raw)) return alert('❌ Betting/gambling links are strictly forbidden.');
-    if (sb) { const { error } = await sb.from('cross_promos').insert([{ telegram_id: String(userId), link, status: 'pending' }]); if (error) return alert('Could not submit: ' + error.message); }
+
+    // Never allow promoting the official channel / group / bot
+    const lower = (link + ' ' + raw).toLowerCase();
+    const blocked = [officialChannelLink, officialGroupLink, officialChannelUsername, officialGroupUsername, botUsername]
+      .filter(Boolean).map(x => String(x).toLowerCase().replace('@',''));
+    if (blocked.some(b => b && lower.includes(b))) {
+      return alert('❌ You cannot cross-promote the official VTN Hub channel / group / bot.');
+    }
+
+    if (sb) {
+      const { error } = await sb.from('cross_promos').insert([{ telegram_id: String(userId), link, status: 'pending' }]);
+      if (error) return alert('Could not submit: ' + error.message);
+    }
     count++; localStorage.setItem(key, count);
-    alert('✅ Cross promotion submitted.\nRemaining today: ' + (3 - count));
+    alert('✅ Cross promotion submitted for review.\nYou can submit 1 free cross promo per day.');
   }
 
   // ========== REFERRAL HISTORY ==========
@@ -6105,8 +6473,19 @@
     cont.innerHTML = data.map(c => `<div class="list-item" style="margin:0 0 8px 0;border-left:4px solid #009688;"><div class="info"><h4>User ${escHtml(c.telegram_id)}</h4><p style="word-break:break-all;">${escHtml(c.link||'')}</p></div><div><button class="start-btn" style="background:#4CAF50;margin-bottom:4px;" onclick="approveCrossPromo(${Number(c.id)})">OK</button><br><button class="start-btn" style="background:#c8102e;" onclick="rejectCrossPromo(${Number(c.id)})">No</button></div></div>`).join('');
   }
 
-  async function approveCrossPromo(id) { if (!isAdminUser()) return; await sb.from('cross_promos').update({ status: 'approved' }).eq('id', id); alert('Approved'); loadAdminCrossPromos(); }
-  async function rejectCrossPromo(id) { if (!isAdminUser()) return; await sb.from('cross_promos').update({ status: 'rejected' }).eq('id', id); loadAdminCrossPromos(); }
+  async function approveCrossPromo(id) {
+    if (!isAdminUser() || !sb) return;
+    const { error } = await sb.from('cross_promos').update({ status: 'approved' }).eq('id', id);
+    if (error) return alert('Approve failed: ' + error.message);
+    alert('✅ Approved. Your backend can now pick this up and post.');
+    loadAdminCrossPromos();
+  }
+
+  async function rejectCrossPromo(id) {
+    if (!isAdminUser() || !sb) return;
+    await sb.from('cross_promos').update({ status: 'rejected' }).eq('id', id);
+    loadAdminCrossPromos();
+  }
 
   // ===== UPGRADED PROOF VIEWER (FULL TITLE + TASK LINK + TAP-TO-ZOOM FULL SS) =====
   async function fetchTasksMapForProofs(proofRows) {
@@ -6298,6 +6677,8 @@
     if (!cont) return;
     cont.innerHTML = '<div style="text-align:center;color:#888;padding:12px;">Loading ranking...</div>';
     const type = document.getElementById('admin-lb-type')?.value || 'balance';
+    const customWrap = document.getElementById('lb-custom-days-wrap');
+    if (customWrap) customWrap.style.display = (type === 'earn_custom') ? 'block' : 'none';
 
     try {
       let rows = [];
@@ -6323,13 +6704,17 @@
           const u = nameMap[id] || {};
           return { id, name: u.first_name || 'User', username: u.username, value: cnt, label: 'tasks' };
         });
-      } else {
+      } else if (type === 'earn_today' || type === 'earn_week' || type === 'earn_month' || type === 'earn_custom') {
         // Time-based earners from transactions
         const now = new Date();
         let since = new Date(now);
         if (type === 'earn_today') since.setHours(0,0,0,0);
         else if (type === 'earn_week') { since.setDate(now.getDate() - 7); since.setHours(0,0,0,0); }
         else if (type === 'earn_month') { since.setDate(1); since.setHours(0,0,0,0); }
+        else if (type === 'earn_custom') {
+          const days = Math.max(1, Math.min(90, Number(document.getElementById('admin-lb-custom-days')?.value) || 7));
+          since.setDate(now.getDate() - days); since.setHours(0,0,0,0);
+        }
 
         const { data: txs } = await sb.from('transactions')
           .select('telegram_id, amount, created_at')
